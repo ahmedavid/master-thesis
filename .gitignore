@@ -29,5 +29,11 @@ dist-ssr/
 # Database
 *.db
 
+# Claude Code
+.claude/
+
+# Generated test scripts (evaluation output)
+data/cases/*/generated/
+
 # OS
 Thumbs.db
