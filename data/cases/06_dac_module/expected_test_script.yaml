@@ -1,0 +1,404 @@
+test_script:
+  name: "DAC12-V5 End-of-Line Test"
+  version: "1.0"
+  device_under_test:
+    name: "DAC12-V5"
+    category: "Digital-to-Analog Converter Module"
+
+  setup:
+    instruments:
+      - id: dmm1
+        type: digital_multimeter
+        connection: GPIB::1
+      - id: psup1
+        type: power_supply
+        connection: GPIB::2
+      - id: scope1
+        type: oscilloscope
+        connection: GPIB::3
+      - id: logic1
+        type: logic_analyzer
+        connection: GPIB::4
+      - id: eload1
+        type: electronic_load
+        connection: GPIB::5
+
+    initial_conditions:
+      - instrument: psup1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 5.0
+          current_limit: 0.1
+      - instrument: eload1
+        command: SET_MODE
+        parameters:
+          mode: CC
+      - instrument: eload1
+        command: SET_CURRENT
+        parameters:
+          current: 0.0
+      - instrument: logic1
+        command: SET_DIGITAL_OUTPUT
+        parameters:
+          pin: CS
+          state: high
+      - instrument: logic1
+        command: SET_DIGITAL_OUTPUT
+        parameters:
+          pin: LDAC
+          state: high
+      - instrument: logic1
+        command: SET_DIGITAL_OUTPUT
+        parameters:
+          pin: CLR
+          state: high
+      - instrument: psup1
+        command: OUTPUT_ON
+
+    warmup:
+      duration_seconds: 15
+
+  tests:
+    - id: TEST_001
+      name: "Supply Current — Idle"
+      description: "Verify quiescent supply current with DAC in idle state, no SPI commands sent"
+      steps:
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 0.1
+            resolution: 0.0001
+          save_as: idd_idle
+      assertions:
+        - variable: idd_idle
+          condition: between
+          min: 0.0005
+          max: 0.003
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_002
+      name: "Supply Current — Mid-Scale Output"
+      description: "Verify supply current when DAC is driving mid-scale output (code 0x800) into no load"
+      steps:
+        - action: SET
+          instrument: logic1
+          command: SEND_SPI_WRITE
+          parameters:
+            data: 0x3800
+            bits: 16
+            clock_hz: 1000000
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: low
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: high
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 0.1
+            resolution: 0.0001
+          save_as: idd_midscale
+      assertions:
+        - variable: idd_midscale
+          condition: between
+          min: 0.0008
+          max: 0.004
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_003
+      name: "Zero-Scale Output Accuracy"
+      description: "Verify output voltage at DAC code 0x000 is near 0V"
+      steps:
+        - action: SET
+          instrument: logic1
+          command: SEND_SPI_WRITE
+          parameters:
+            data: 0x3000
+            bits: 16
+            clock_hz: 1000000
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: low
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: high
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.0001
+          save_as: vout_zero_scale
+      assertions:
+        - variable: vout_zero_scale
+          condition: between
+          min: -0.005
+          max: 0.010
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_004
+      name: "Mid-Scale Output Accuracy"
+      description: "Verify output voltage at DAC code 0x800 is within specification of ideal 2.048V"
+      steps:
+        - action: SET
+          instrument: logic1
+          command: SEND_SPI_WRITE
+          parameters:
+            data: 0x3800
+            bits: 16
+            clock_hz: 1000000
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: low
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: high
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.0001
+          save_as: vout_mid_scale
+      assertions:
+        - variable: vout_mid_scale
+          condition: between
+          min: 2.038
+          max: 2.058
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_005
+      name: "Full-Scale Output Accuracy"
+      description: "Verify output voltage at DAC code 0xFFF is within specification of ideal 4.095V"
+      steps:
+        - action: SET
+          instrument: logic1
+          command: SEND_SPI_WRITE
+          parameters:
+            data: 0x3FFF
+            bits: 16
+            clock_hz: 1000000
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: low
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: high
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.0001
+          save_as: vout_full_scale
+      assertions:
+        - variable: vout_full_scale
+          condition: between
+          min: 4.085
+          max: 4.105
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_006
+      name: "Output Load Regulation"
+      description: "Verify output voltage stability at mid-scale with 2kohm load applied"
+      steps:
+        - action: SET
+          instrument: logic1
+          command: SEND_SPI_WRITE
+          parameters:
+            data: 0x3800
+            bits: 16
+            clock_hz: 1000000
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: low
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: high
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.0001
+          save_as: vout_no_load
+        - action: SET
+          instrument: eload1
+          command: SET_CURRENT
+          parameters:
+            current: 0.001
+        - action: SET
+          instrument: eload1
+          command: OUTPUT_ON
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.0001
+          save_as: vout_loaded
+        - action: SET
+          instrument: eload1
+          command: SET_CURRENT
+          parameters:
+            current: 0.0
+        - action: SET
+          instrument: eload1
+          command: OUTPUT_OFF
+      assertions:
+        - variable: vout_loaded
+          condition: between
+          min: 2.028
+          max: 2.058
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_007
+      name: "Settling Time Verification"
+      description: "Verify output settling time for a full-scale code step from 0x000 to 0xFFF"
+      steps:
+        - action: SET
+          instrument: logic1
+          command: SEND_SPI_WRITE
+          parameters:
+            data: 0x3000
+            bits: 16
+            clock_hz: 1000000
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: low
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: high
+        - action: WAIT
+          duration_seconds: 1
+        - action: SET
+          instrument: scope1
+          command: SET_TRIGGER
+          parameters:
+            channel: 1
+            level: 0.4
+            edge: rising
+        - action: SET
+          instrument: scope1
+          command: SET_MODE
+          parameters:
+            timebase_s_per_div: 0.000005
+            coupling: DC
+        - action: SET
+          instrument: logic1
+          command: SEND_SPI_WRITE
+          parameters:
+            data: 0x3FFF
+            bits: 16
+            clock_hz: 1000000
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: low
+        - action: SET
+          instrument: logic1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: LDAC
+            state: high
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: scope1
+          command: MEASURE_RISE_TIME
+          parameters:
+            channel: 1
+          save_as: settling_time
+      assertions:
+        - variable: settling_time
+          condition: less_than
+          max: 0.000012
+          unit: s
+          on_fail: FAIL
+
+  teardown:
+    - instrument: logic1
+      command: SEND_SPI_WRITE
+      parameters:
+        data: 0x3000
+        bits: 16
+        clock_hz: 1000000
+    - instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: LDAC
+        state: low
+    - instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: LDAC
+        state: high
+    - instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 0.0
+    - instrument: eload1
+      command: OUTPUT_OFF
+    - instrument: psup1
+      command: OUTPUT_OFF

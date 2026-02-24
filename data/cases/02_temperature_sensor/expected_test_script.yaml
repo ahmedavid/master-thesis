@@ -1,0 +1,195 @@
+test_script:
+  name: "TMP-NTC10K End-of-Line Test"
+  version: "1.0"
+  device_under_test:
+    name: "TMP-NTC10K"
+    category: "Temperature Sensor Module"
+
+  setup:
+    instruments:
+      - id: dmm1
+        type: digital_multimeter
+        connection: GPIB::1
+      - id: psup1
+        type: power_supply
+        connection: GPIB::2
+      - id: rbox1
+        type: source_measure_unit
+        connection: GPIB::3
+      - id: smu1
+        type: source_measure_unit
+        connection: GPIB::4
+
+    initial_conditions:
+      - instrument: psup1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 5.0
+          current_limit: 0.1
+      - instrument: psup1
+        command: OUTPUT_ON
+
+    warmup:
+      duration_seconds: 10
+
+  tests:
+    - id: TEST_001
+      name: "Supply Current"
+      description: "Verify module supply current is within specification"
+      steps:
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 0.1
+            resolution: 0.0001
+          save_as: supply_current
+      assertions:
+        - variable: supply_current
+          condition: between
+          min: 0.002
+          max: 0.015
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_002
+      name: "Output Voltage at 25°C (Ambient)"
+      description: "Verify output voltage at ambient temperature using onboard NTC"
+      steps:
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: vout_25c
+      assertions:
+        - variable: vout_25c
+          condition: between
+          min: 2.40
+          max: 2.60
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_003
+      name: "Output Voltage at Simulated 0°C"
+      description: "Verify output voltage with 27,280 ohm resistance substitution (0°C equivalent)"
+      steps:
+        - action: SET
+          instrument: rbox1
+          command: SET_RESISTANCE
+          parameters:
+            resistance: 27280.0
+        - action: SET
+          instrument: rbox1
+          command: OUTPUT_ON
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: vout_0c
+      assertions:
+        - variable: vout_0c
+          condition: between
+          min: 3.60
+          max: 3.90
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_004
+      name: "Output Voltage at Simulated 50°C"
+      description: "Verify output voltage with 4,160 ohm resistance substitution (50°C equivalent)"
+      steps:
+        - action: SET
+          instrument: rbox1
+          command: SET_RESISTANCE
+          parameters:
+            resistance: 4160.0
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: vout_50c
+      assertions:
+        - variable: vout_50c
+          condition: between
+          min: 1.30
+          max: 1.60
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_005
+      name: "Output Voltage at Simulated 100°C"
+      description: "Verify output voltage with 680 ohm resistance substitution (100°C equivalent)"
+      steps:
+        - action: SET
+          instrument: rbox1
+          command: SET_RESISTANCE
+          parameters:
+            resistance: 680.0
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: vout_100c
+      assertions:
+        - variable: vout_100c
+          condition: between
+          min: 0.30
+          max: 0.55
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_006
+      name: "Output Drive Capability"
+      description: "Verify output can source 1mA without significant voltage deviation"
+      steps:
+        - action: SET
+          instrument: rbox1
+          command: OUTPUT_OFF
+        - action: SET
+          instrument: smu1
+          command: SET_CURRENT
+          parameters:
+            current: -0.001
+        - action: SET
+          instrument: smu1
+          command: OUTPUT_ON
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: vout_loaded
+      assertions:
+        - variable: vout_loaded
+          condition: between
+          min: 2.35
+          max: 2.65
+          unit: V
+          on_fail: FAIL
+
+  teardown:
+    - instrument: smu1
+      command: OUTPUT_OFF
+    - instrument: rbox1
+      command: OUTPUT_OFF
+    - instrument: psup1
+      command: OUTPUT_OFF

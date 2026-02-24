@@ -1,0 +1,239 @@
+test_script:
+  name: "LBC-4V2 End-of-Line Test"
+  version: "1.0"
+  device_under_test:
+    name: "LBC-4V2"
+    category: "Battery Charger"
+
+  setup:
+    instruments:
+      - id: dmm1
+        type: digital_multimeter
+        connection: GPIB::1
+      - id: smu1
+        type: source_measure_unit
+        connection: GPIB::2
+      - id: psup1
+        type: power_supply
+        connection: GPIB::3
+      - id: eload1
+        type: electronic_load
+        connection: GPIB::4
+
+    initial_conditions:
+      - instrument: psup1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 5.0
+          current_limit: 1.5
+      - instrument: smu1
+        command: SET_MODE
+        parameters:
+          mode: CV
+      - instrument: psup1
+        command: OUTPUT_ON
+
+    warmup:
+      duration_seconds: 10
+
+  tests:
+    - id: TEST_001
+      name: "No-Battery Quiescent Current"
+      description: "Verify quiescent supply current with no battery connected"
+      steps:
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 0.01
+            resolution: 0.0001
+          save_as: quiescent_current
+      assertions:
+        - variable: quiescent_current
+          condition: less_than
+          max: 0.0015
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_002
+      name: "Constant-Current Mode Verification"
+      description: "Verify programmed CC charge current with simulated depleted battery at 3.0V"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 3.0
+            current_limit: 1.5
+        - action: SET
+          instrument: smu1
+          command: OUTPUT_ON
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: smu1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 2.0
+            resolution: 0.001
+          save_as: cc_charge_current
+      assertions:
+        - variable: cc_charge_current
+          condition: between
+          min: 0.90
+          max: 1.10
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_003
+      name: "Constant-Voltage Mode Verification"
+      description: "Verify CV regulation voltage with simulated nearly-full battery at 4.10V"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 4.10
+            current_limit: 1.5
+        - action: WAIT
+          duration_seconds: 3
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: cv_regulation_voltage
+      assertions:
+        - variable: cv_regulation_voltage
+          condition: between
+          min: 4.179
+          max: 4.221
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_004
+      name: "Charge Termination Detection"
+      description: "Verify DONE pin asserts when charge current drops below termination threshold"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 4.20
+            current_limit: 1.5
+        - action: SET
+          instrument: eload1
+          command: SET_MODE
+          parameters:
+            mode: CC
+        - action: SET
+          instrument: eload1
+          command: SET_CURRENT
+          parameters:
+            current: 0.030
+        - action: SET
+          instrument: eload1
+          command: OUTPUT_ON
+        - action: WAIT
+          duration_seconds: 5
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: done_pin_voltage
+      assertions:
+        - variable: done_pin_voltage
+          condition: less_than
+          max: 0.4
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_005
+      name: "CHRG Status Pin During Active Charging"
+      description: "Verify CHRG pin asserts low during active CC charging"
+      steps:
+        - action: SET
+          instrument: eload1
+          command: OUTPUT_OFF
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 3.5
+            current_limit: 1.5
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: chrg_pin_voltage
+      assertions:
+        - variable: chrg_pin_voltage
+          condition: less_than
+          max: 0.4
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_006
+      name: "Input Undervoltage Behavior"
+      description: "Verify charger stops charging when input voltage drops below UVLO threshold"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 3.5
+            current_limit: 1.5
+        - action: SET
+          instrument: psup1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 4.0
+            current_limit: 1.5
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: smu1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 2.0
+            resolution: 0.001
+          save_as: uvlo_charge_current
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: uvlo_chrg_pin
+      assertions:
+        - variable: uvlo_charge_current
+          condition: less_than
+          max: 0.050
+          unit: A
+          on_fail: FAIL
+        - variable: uvlo_chrg_pin
+          condition: greater_than
+          min: 4.0
+          unit: V
+          on_fail: FAIL
+
+  teardown:
+    - instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 0.0
+    - instrument: eload1
+      command: OUTPUT_OFF
+    - instrument: smu1
+      command: OUTPUT_OFF
+    - instrument: psup1
+      command: OUTPUT_OFF

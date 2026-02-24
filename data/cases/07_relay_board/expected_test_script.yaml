@@ -1,0 +1,267 @@
+test_script:
+  name: "RLY-4CH End-of-Line Test"
+  version: "1.0"
+  device_under_test:
+    name: "RLY-4CH"
+    category: "Relay Control Board"
+
+  setup:
+    instruments:
+      - id: dmm1
+        type: digital_multimeter
+        connection: GPIB::1
+      - id: psup1
+        type: power_supply
+        connection: GPIB::2
+      - id: psup2
+        type: power_supply
+        connection: GPIB::3
+      - id: smu1
+        type: source_measure_unit
+        connection: GPIB::4
+      - id: scope1
+        type: oscilloscope
+        connection: GPIB::5
+
+    initial_conditions:
+      - instrument: psup1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 5.0
+          current_limit: 0.5
+      - instrument: psup2
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 5.0
+          current_limit: 0.1
+      - instrument: smu1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 5.0
+          current_limit: 0.05
+      - instrument: psup1
+        command: OUTPUT_ON
+      - instrument: psup2
+        command: OUTPUT_ON
+
+    warmup:
+      duration_seconds: 5
+
+  tests:
+    - id: TEST_001
+      name: "Coil Current Draw — Single Relay Energized"
+      description: "Verify single relay coil current draw is within specification"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 0.0
+            current_limit: 0.05
+        - action: SET
+          instrument: smu1
+          command: OUTPUT_ON
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 0.5
+            resolution: 0.001
+          save_as: coil_current_single
+      assertions:
+        - variable: coil_current_single
+          condition: between
+          min: 0.070
+          max: 0.090
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_002
+      name: "Logic Input Threshold"
+      description: "Verify relay activates at logic low and deactivates at logic high threshold"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 0.8
+            current_limit: 0.05
+        - action: WAIT
+          duration_seconds: 0.5
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_RESISTANCE
+          parameters:
+            range: 1000.0
+            resolution: 0.001
+          save_as: contact_r_active
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 2.0
+            current_limit: 0.05
+        - action: WAIT
+          duration_seconds: 0.5
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_RESISTANCE
+          parameters:
+            range: 10000000.0
+            resolution: 1000.0
+          save_as: contact_r_inactive
+      assertions:
+        - variable: contact_r_active
+          condition: less_than
+          max: 1.0
+          unit: ohm
+          on_fail: FAIL
+        - variable: contact_r_inactive
+          condition: greater_than
+          min: 1000000.0
+          unit: ohm
+          on_fail: FAIL
+
+    - id: TEST_003
+      name: "Contact Resistance — NO Contact (Relay Energized)"
+      description: "Verify normally-open contact resistance when relay is energized"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 0.0
+            current_limit: 0.05
+        - action: WAIT
+          duration_seconds: 0.5
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_RESISTANCE
+          parameters:
+            range: 1.0
+            resolution: 0.0001
+          save_as: r_no_contact
+      assertions:
+        - variable: r_no_contact
+          condition: less_than
+          max: 0.100
+          unit: ohm
+          on_fail: FAIL
+
+    - id: TEST_004
+      name: "Contact Resistance — NC Contact (Relay De-energized)"
+      description: "Verify normally-closed contact resistance when relay is de-energized"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 5.0
+            current_limit: 0.05
+        - action: WAIT
+          duration_seconds: 0.5
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_RESISTANCE
+          parameters:
+            range: 1.0
+            resolution: 0.0001
+          save_as: r_nc_contact
+      assertions:
+        - variable: r_nc_contact
+          condition: less_than
+          max: 0.100
+          unit: ohm
+          on_fail: FAIL
+
+    - id: TEST_005
+      name: "Switching Time — Energize (Operate Time)"
+      description: "Measure time from input assertion to NO contact closure"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 5.0
+            current_limit: 0.05
+        - action: WAIT
+          duration_seconds: 0.5
+        - action: SET
+          instrument: scope1
+          command: SET_TRIGGER
+          parameters:
+            channel: 1
+            edge: falling
+            level: 2.5
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 0.0
+            current_limit: 0.05
+        - action: WAIT
+          duration_seconds: 0.5
+        - action: MEASURE
+          instrument: scope1
+          command: MEASURE_RISE_TIME
+          parameters:
+            channel: 2
+          save_as: operate_time
+      assertions:
+        - variable: operate_time
+          condition: less_than
+          max: 0.010
+          unit: s
+          on_fail: FAIL
+
+    - id: TEST_006
+      name: "Isolation Resistance — Coil to Contacts"
+      description: "Verify galvanic isolation between relay coil and contact circuits"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 5.0
+            current_limit: 0.05
+        - action: SET
+          instrument: psup1
+          command: OUTPUT_OFF
+        - action: WAIT
+          duration_seconds: 1
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 100.0
+            current_limit: 0.000001
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: smu1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 0.00001
+            resolution: 0.0000001
+          save_as: leakage_current
+      assertions:
+        - variable: leakage_current
+          condition: less_than
+          max: 0.000001
+          unit: A
+          on_fail: FAIL
+
+  teardown:
+    - instrument: smu1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 0.0
+        current_limit: 0.0
+    - instrument: smu1
+      command: OUTPUT_OFF
+    - instrument: psup1
+      command: OUTPUT_OFF
+    - instrument: psup2
+      command: OUTPUT_OFF

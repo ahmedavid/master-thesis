@@ -1,0 +1,345 @@
+test_script:
+  name: "RS485-TXRX End-of-Line Test"
+  version: "1.0"
+  device_under_test:
+    name: "RS485-TXRX"
+    category: "RS-485 Transceiver Module"
+
+  setup:
+    instruments:
+      - id: dmm1
+        type: digital_multimeter
+        connection: GPIB::1
+      - id: scope1
+        type: oscilloscope
+        connection: GPIB::2
+      - id: psup1
+        type: power_supply
+        connection: GPIB::3
+      - id: siggen1
+        type: signal_generator
+        connection: GPIB::4
+      - id: logic1
+        type: logic_analyzer
+        connection: GPIB::5
+
+    initial_conditions:
+      - instrument: psup1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 5.0
+          current_limit: 0.5
+      - instrument: siggen1
+        command: SET_DIGITAL_OUTPUT
+        parameters:
+          pin: DE
+          state: 0
+      - instrument: siggen1
+        command: SET_DIGITAL_OUTPUT
+        parameters:
+          pin: RE
+          state: 1
+      - instrument: siggen1
+        command: SET_DIGITAL_OUTPUT
+        parameters:
+          pin: DI
+          state: 0
+      - instrument: psup1
+        command: OUTPUT_ON
+
+    warmup:
+      duration_seconds: 10
+
+  tests:
+    - id: TEST_001
+      name: "Supply Current — Idle"
+      description: "Verify quiescent supply current with no bus activity and driver disabled"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: DE
+            state: 0
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: RE
+            state: 1
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 0.1
+            resolution: 0.0001
+          save_as: icc_idle
+      assertions:
+        - variable: icc_idle
+          condition: between
+          min: 0.0005
+          max: 0.005
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_002
+      name: "Driver Output Differential Voltage (VOD)"
+      description: "Verify differential output voltage between A and B with driver enabled and DI high into 54-ohm load"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: DE
+            state: 1
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: RE
+            state: 1
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: DI
+            state: 1
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: v_bus_a
+        - action: MEASURE
+          instrument: scope1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            channel: 2
+            range: 10.0
+          save_as: v_bus_b
+      assertions:
+        - variable: v_bus_a
+          condition: between
+          min: 2.0
+          max: 3.8
+          unit: V
+          on_fail: FAIL
+        - variable: v_bus_b
+          condition: between
+          min: 0.5
+          max: 1.5
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_003
+      name: "Receiver Input Threshold Verification"
+      description: "Verify receiver detects valid differential input and outputs correct logic level on RO"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: DE
+            state: 0
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: RE
+            state: 0
+        - action: SET
+          instrument: siggen1
+          command: SET_VOLTAGE
+          parameters:
+            voltage_a: 2.7
+            voltage_b: 2.4
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: logic1
+          command: MEASURE_DIGITAL_STATE
+          parameters:
+            pin: RO
+          save_as: ro_state_high
+      assertions:
+        - variable: ro_state_high
+          condition: equals
+          value: 1
+          unit: state
+          on_fail: FAIL
+
+    - id: TEST_004
+      name: "Data Loopback at 9600 Baud"
+      description: "Verify end-to-end data path by transmitting 0x55 on DI and receiving it back on RO via bus loopback"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: DE
+            state: 1
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: RE
+            state: 0
+        - action: SET
+          instrument: logic1
+          command: SET_MODE
+          parameters:
+            protocol: UART
+            baud_rate: 9600
+            data_bits: 8
+            parity: none
+            stop_bits: 1
+        - action: WAIT
+          duration_seconds: 1
+        - action: SET
+          instrument: siggen1
+          command: SEND_UART_WRITE
+          parameters:
+            pin: DI
+            baud_rate: 9600
+            data_bits: 8
+            parity: none
+            stop_bits: 1
+            data: 0x55
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: logic1
+          command: MEASURE_UART_READ
+          parameters:
+            pin: RO
+            baud_rate: 9600
+            data_bits: 8
+            parity: none
+            stop_bits: 1
+          save_as: loopback_byte
+      assertions:
+        - variable: loopback_byte
+          condition: equals
+          value: 0x55
+          unit: byte
+          on_fail: FAIL
+
+    - id: TEST_005
+      name: "Driver Short-Circuit Current Limit"
+      description: "Verify driver output current is limited when bus pin A is shorted to GND"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: DE
+            state: 1
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: DI
+            state: 1
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: RE
+            state: 1
+        - action: SET
+          instrument: dmm1
+          command: SET_MODE
+          parameters:
+            mode: current
+            range: 1.0
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 1.0
+            resolution: 0.001
+          save_as: i_short_circuit
+      assertions:
+        - variable: i_short_circuit
+          condition: less_than
+          max: 0.250
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_006
+      name: "Bus Bias Voltage — Idle Fail-Safe"
+      description: "Verify bus pins maintain valid fail-safe bias with no active driver, ensuring receiver outputs idle/mark state"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: DE
+            state: 0
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: RE
+            state: 0
+        - action: WAIT
+          duration_seconds: 2
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: v_failsafe_a
+        - action: MEASURE
+          instrument: scope1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            channel: 2
+            range: 10.0
+          save_as: v_failsafe_b
+        - action: MEASURE
+          instrument: logic1
+          command: MEASURE_DIGITAL_STATE
+          parameters:
+            pin: RO
+          save_as: ro_idle_state
+      assertions:
+        - variable: v_failsafe_a
+          condition: greater_than
+          min: 2.0
+          unit: V
+          on_fail: WARN
+        - variable: v_failsafe_b
+          condition: less_than
+          max: 2.8
+          unit: V
+          on_fail: WARN
+        - variable: ro_idle_state
+          condition: equals
+          value: 1
+          unit: state
+          on_fail: FAIL
+
+  teardown:
+    - instrument: siggen1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: DE
+        state: 0
+    - instrument: siggen1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: DI
+        state: 0
+    - instrument: siggen1
+      command: OUTPUT_OFF
+    - instrument: psup1
+      command: OUTPUT_OFF

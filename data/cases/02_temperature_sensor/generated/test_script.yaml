@@ -1,0 +1,232 @@
+test_script:
+  name: TMP-NTC10K Temperature Sensor Module Test Script
+  version: '1.0'
+  device_under_test:
+    name: TMP-NTC10K
+    category: Temperature Sensor Module
+  setup:
+    instruments:
+    - id: dmm1
+      type: digital_multimeter
+      connection: GPIB::1
+    - id: psup1
+      type: power_supply
+      connection: GPIB::2
+    - id: smu1
+      type: source_measure_unit
+      connection: GPIB::3
+    - id: decade1
+      type: source_measure_unit
+      connection: GPIB::4
+    initial_conditions:
+    - instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 5.0
+        current_limit: 0.1
+    - instrument: psup1
+      command: OUTPUT_ON
+    warmup:
+      duration_seconds: 10.0
+  tests:
+  - id: TEST_001
+    name: Supply Current
+    description: Verify the module draws current within specification when powered
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 5.0
+        current_limit: 0.1
+    - action: SET
+      instrument: psup1
+      command: OUTPUT_ON
+    - action: WAIT
+      duration_seconds: 10.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_CURRENT
+      parameters:
+        range: 0.02
+        resolution: 0.0001
+      save_as: supply_current
+    assertions:
+    - variable: supply_current
+      condition: between
+      min: 0.002
+      max: 0.015
+      unit: A
+      on_fail: FAIL
+  - id: TEST_002
+    name: Output Voltage at 25°C (Ambient)
+    description: Verify output voltage corresponds to expected value at ambient temperature
+      (~25°C)
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 5.0
+        current_limit: 0.1
+    - action: SET
+      instrument: psup1
+      command: OUTPUT_ON
+    - action: WAIT
+      duration_seconds: 10.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 5.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_ambient
+    assertions:
+    - variable: vout_ambient
+      condition: between
+      min: 2.4
+      max: 2.6
+      unit: V
+      on_fail: FAIL
+  - id: TEST_003
+    name: Output Voltage at Simulated 0°C
+    description: Verify output voltage for simulated 0°C using a precision resistance
+      substitution
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 5.0
+        current_limit: 0.1
+    - action: SET
+      instrument: psup1
+      command: OUTPUT_ON
+    - action: SET
+      instrument: decade1
+      command: SET_RESISTANCE
+      parameters:
+        resistance: 27280.0
+    - action: WAIT
+      duration_seconds: 2.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 5.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_0c
+    assertions:
+    - variable: vout_0c
+      condition: between
+      min: 3.6
+      max: 3.9
+      unit: V
+      on_fail: FAIL
+  - id: TEST_004
+    name: Output Voltage at Simulated 50°C
+    description: Verify output voltage for simulated 50°C using resistance substitution
+    steps:
+    - action: SET
+      instrument: decade1
+      command: SET_RESISTANCE
+      parameters:
+        resistance: 4160.0
+    - action: WAIT
+      duration_seconds: 2.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 5.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_50c
+    assertions:
+    - variable: vout_50c
+      condition: between
+      min: 1.3
+      max: 1.6
+      unit: V
+      on_fail: FAIL
+  - id: TEST_005
+    name: Output Voltage at Simulated 100°C
+    description: Verify output voltage for simulated 100°C using resistance substitution
+    steps:
+    - action: SET
+      instrument: decade1
+      command: SET_RESISTANCE
+      parameters:
+        resistance: 680.0
+    - action: WAIT
+      duration_seconds: 2.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 5.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_100c
+    assertions:
+    - variable: vout_100c
+      condition: between
+      min: 0.3
+      max: 0.55
+      unit: V
+      on_fail: FAIL
+  - id: TEST_006
+    name: Output Drive Capability
+    description: Verify the output can source at least 1mA without voltage deviation
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 5.0
+        current_limit: 0.1
+    - action: SET
+      instrument: psup1
+      command: OUTPUT_ON
+    - action: SET
+      instrument: smu1
+      command: SET_CURRENT
+      parameters:
+        current: 0.001
+        mode: sink
+        pin: VOUT
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 5.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_drive
+    assertions:
+    - variable: vout_drive
+      condition: between
+      min: 2.35
+      max: 2.65
+      unit: V
+      on_fail: FAIL
+  teardown:
+  - instrument: psup1
+    command: SET_VOLTAGE
+    parameters:
+      voltage: 0.0
+      current_limit: 0.1
+  - instrument: psup1
+    command: OUTPUT_OFF
+  - instrument: smu1
+    command: SET_CURRENT
+    parameters:
+      current: 0.0
+      mode: sink
+      pin: VOUT
+  - instrument: decade1
+    command: SET_RESISTANCE
+    parameters:
+      resistance: 0.0

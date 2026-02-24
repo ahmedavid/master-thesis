@@ -1,0 +1,339 @@
+test_script:
+  name: PSU-5V1A Verification
+  version: '1.0'
+  device_under_test:
+    name: PSU-5V1A
+    category: DC Power Supply
+  setup:
+    instruments:
+    - id: logic1
+      type: logic_analyzer
+      connection: GPIB::1
+    - id: scope1
+      type: oscilloscope
+      connection: GPIB::2
+    - id: psup1
+      type: power_supply
+      connection: GPIB::3
+    - id: eload1
+      type: electronic_load
+      connection: GPIB::4
+    - id: dmm1
+      type: digital_multimeter
+      connection: GPIB::5
+    initial_conditions:
+    - instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 12.0
+        current_limit: 2.0
+    - instrument: psup1
+      command: OUTPUT_ON
+    - instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 0.0
+        mode: CC
+    - instrument: eload1
+      command: OUTPUT_ON
+    - instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: EN
+        state: high
+  tests:
+  - id: TEST_001
+    name: Output Voltage — No Load
+    description: Verify output voltage accuracy with no load connected
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 12.0
+        current_limit: 2.0
+    - action: SET
+      instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 0.0
+        mode: CC
+    - action: SET
+      instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: EN
+        state: high
+    - action: WAIT
+      duration_seconds: 30.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 10.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_no_load
+    assertions:
+    - variable: vout_no_load
+      condition: between
+      min: 4.95
+      max: 5.05
+      unit: V
+      on_fail: FAIL
+  - id: TEST_002
+    name: Output Voltage — Full Load
+    description: Verify output voltage accuracy at maximum rated load (1A)
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 12.0
+        current_limit: 2.0
+    - action: SET
+      instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 1.0
+        mode: CC
+    - action: WAIT
+      duration_seconds: 2.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 10.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_full_load
+    assertions:
+    - variable: vout_full_load
+      condition: between
+      min: 4.9
+      max: 5.1
+      unit: V
+      on_fail: FAIL
+  - id: TEST_003
+    name: Line Regulation
+    description: Verify output voltage stability across the input voltage range
+    steps:
+    - action: SET
+      instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 0.5
+        mode: CC
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 7.0
+        current_limit: 2.0
+    - action: WAIT
+      duration_seconds: 5.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 10.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_7v
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 20.0
+        current_limit: 2.0
+    - action: WAIT
+      duration_seconds: 5.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 10.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_20v
+    assertions:
+    - variable: vout_7v
+      condition: less_than
+      unit: V
+      on_fail: FAIL
+    - variable: vout_20v
+      condition: less_than
+      unit: V
+      on_fail: FAIL
+    - variable: vout_7v
+      condition: less_than
+      unit: V
+      on_fail: FAIL
+    - variable: vout_20v
+      condition: less_than
+      unit: V
+      on_fail: FAIL
+    - variable: vout_7v
+      condition: less_than
+      unit: V
+      on_fail: FAIL
+    - variable: vout_20v
+      condition: less_than
+      unit: V
+      on_fail: FAIL
+    - variable: vout_7v
+      condition: less_than
+      unit: V
+      on_fail: FAIL
+    - variable: vout_20v
+      condition: less_than
+      unit: V
+      on_fail: FAIL
+  - id: TEST_004
+    name: Load Regulation
+    description: Verify output voltage stability from no load to full load
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 12.0
+        current_limit: 2.0
+    - action: SET
+      instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 0.0
+        mode: CC
+    - action: WAIT
+      duration_seconds: 5.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 10.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_0ma
+    - action: SET
+      instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 1.0
+        mode: CC
+    - action: WAIT
+      duration_seconds: 5.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 10.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_1a
+    assertions:
+    - variable: vout_0ma
+      condition: less_than
+      unit: V
+      on_fail: FAIL
+    - variable: vout_1a
+      condition: less_than
+      unit: V
+      on_fail: FAIL
+  - id: TEST_005
+    name: Output Ripple and Noise
+    description: Verify output ripple voltage is within specification under full load
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 12.0
+        current_limit: 2.0
+    - action: SET
+      instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 1.0
+        mode: CC
+    - action: SET
+      instrument: scope1
+      command: SET_MODE
+      parameters:
+        mode: AC
+        bandwidth_limit_mhz: 20.0
+    - action: MEASURE
+      instrument: scope1
+      command: MEASURE_PEAK_TO_PEAK
+      parameters:
+        range: 0.1
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_ripple
+    assertions:
+    - variable: vout_ripple
+      condition: less_than
+      max: 0.02
+      unit: V
+      on_fail: FAIL
+  - id: TEST_006
+    name: Overcurrent Protection
+    description: Verify that the overcurrent protection activates and limits output
+      current
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 12.0
+        current_limit: 2.0
+    - action: SET
+      instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 1.8
+        mode: CC
+    - action: WAIT
+      duration_seconds: 5.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_CURRENT
+      parameters:
+        range: 2.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: output_current_ocp
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 10.0
+        resolution: 0.001
+        pin: VOUT
+      save_as: vout_ocp
+    assertions:
+    - variable: output_current_ocp
+      condition: less_than
+      max: 1.5
+      unit: A
+      on_fail: FAIL
+  teardown:
+  - instrument: psup1
+    command: SET_VOLTAGE
+    parameters:
+      voltage: 0.0
+      current_limit: 0.1
+  - instrument: psup1
+    command: OUTPUT_OFF
+  - instrument: eload1
+    command: SET_CURRENT
+    parameters:
+      current: 0.0
+      mode: CC
+  - instrument: eload1
+    command: OUTPUT_OFF
+  - instrument: logic1
+    command: SET_DIGITAL_OUTPUT
+    parameters:
+      pin: EN
+      state: low

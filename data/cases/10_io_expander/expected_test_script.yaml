@@ -1,0 +1,251 @@
+test_script:
+  name: "IOX-16CH End-of-Line Test"
+  version: "1.0"
+  device_under_test:
+    name: "IOX-16CH"
+    category: "Digital I/O Expander"
+
+  setup:
+    instruments:
+      - id: dmm1
+        type: digital_multimeter
+        connection: GPIB::1
+      - id: psup1
+        type: power_supply
+        connection: GPIB::2
+      - id: logic1
+        type: logic_analyzer
+        connection: GPIB::3
+      - id: smu1
+        type: source_measure_unit
+        connection: GPIB::4
+
+    initial_conditions:
+      - instrument: psup1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 5.0
+          current_limit: 0.1
+      - instrument: psup1
+        command: OUTPUT_ON
+
+    warmup:
+      duration_seconds: 5
+
+  tests:
+    - id: TEST_001
+      name: "Supply Current — Idle"
+      description: "Verify quiescent supply current with all pins as inputs, I2C idle"
+      steps:
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 0.001
+            resolution: 0.0000001
+          save_as: idle_current
+      assertions:
+        - variable: idle_current
+          condition: between
+          min: 0.000001
+          max: 0.000100
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_002
+      name: "I2C Communication Verification"
+      description: "Verify I2C write and read-back of output register"
+      steps:
+        - action: SET
+          instrument: logic1
+          command: SEND_I2C_WRITE
+          parameters:
+            address: 32
+            register: 0
+            data: 0
+        - action: SET
+          instrument: logic1
+          command: SEND_I2C_WRITE
+          parameters:
+            address: 32
+            register: 18
+            data: 165
+        - action: WAIT
+          duration_seconds: 0.1
+        - action: MEASURE
+          instrument: logic1
+          command: MEASURE_I2C_READ
+          parameters:
+            address: 32
+            register: 18
+          save_as: readback_value
+      assertions:
+        - variable: readback_value
+          condition: equals
+          value: 165
+          unit: ""
+          on_fail: FAIL
+
+    - id: TEST_003
+      name: "Output High Voltage Level"
+      description: "Verify output voltage when PA0 is configured as output driven high"
+      steps:
+        - action: SET
+          instrument: logic1
+          command: SEND_I2C_WRITE
+          parameters:
+            address: 32
+            register: 0
+            data: 0
+        - action: SET
+          instrument: logic1
+          command: SEND_I2C_WRITE
+          parameters:
+            address: 32
+            register: 18
+            data: 1
+        - action: WAIT
+          duration_seconds: 0.5
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: voh_pa0
+      assertions:
+        - variable: voh_pa0
+          condition: between
+          min: 4.0
+          max: 5.0
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_004
+      name: "Output Low Voltage Level"
+      description: "Verify output voltage when PA0 is configured as output driven low"
+      steps:
+        - action: SET
+          instrument: logic1
+          command: SEND_I2C_WRITE
+          parameters:
+            address: 32
+            register: 18
+            data: 0
+        - action: WAIT
+          duration_seconds: 0.5
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: vol_pa0
+      assertions:
+        - variable: vol_pa0
+          condition: less_than
+          max: 0.4
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_005
+      name: "Output Sink Current Capability"
+      description: "Verify PA0 can sink 20mA while maintaining valid low voltage"
+      steps:
+        - action: SET
+          instrument: logic1
+          command: SEND_I2C_WRITE
+          parameters:
+            address: 32
+            register: 18
+            data: 0
+        - action: SET
+          instrument: smu1
+          command: SET_CURRENT
+          parameters:
+            current: 0.020
+        - action: SET
+          instrument: smu1
+          command: OUTPUT_ON
+        - action: WAIT
+          duration_seconds: 0.5
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: vol_20ma
+      assertions:
+        - variable: vol_20ma
+          condition: less_than
+          max: 0.6
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_006
+      name: "Interrupt Functionality"
+      description: "Verify INT pin asserts when a configured input pin changes state"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: OUTPUT_OFF
+        - action: SET
+          instrument: logic1
+          command: SEND_I2C_WRITE
+          parameters:
+            address: 32
+            register: 0
+            data: 1
+        - action: SET
+          instrument: logic1
+          command: SEND_I2C_WRITE
+          parameters:
+            address: 32
+            register: 4
+            data: 1
+        - action: MEASURE
+          instrument: logic1
+          command: MEASURE_I2C_READ
+          parameters:
+            address: 32
+            register: 16
+          save_as: clear_int
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 0.0
+            current_limit: 0.01
+        - action: SET
+          instrument: smu1
+          command: OUTPUT_ON
+        - action: WAIT
+          duration_seconds: 0.1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.001
+          save_as: int_pin_voltage
+      assertions:
+        - variable: int_pin_voltage
+          condition: less_than
+          max: 0.4
+          unit: V
+          on_fail: FAIL
+
+  teardown:
+    - instrument: smu1
+      command: OUTPUT_OFF
+    - instrument: logic1
+      command: SEND_I2C_WRITE
+      parameters:
+        address: 32
+        register: 0
+        data: 255
+    - instrument: psup1
+      command: OUTPUT_OFF

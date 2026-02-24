@@ -1,0 +1,381 @@
+test_script:
+  name: BLDC-MC200 Functional Verification
+  version: '1.0'
+  device_under_test:
+    name: BLDC-MC200
+    category: Brushless DC Motor Controller
+  setup:
+    instruments:
+    - id: dmm1
+      type: digital_multimeter
+      connection: GPIB::1
+    - id: eload1
+      type: electronic_load
+      connection: GPIB::2
+    - id: psup1
+      type: power_supply
+      connection: GPIB::3
+    - id: scope1
+      type: oscilloscope
+      connection: GPIB::4
+    - id: smu1
+      type: source_measure_unit
+      connection: GPIB::5
+    - id: siggen1
+      type: signal_generator
+      connection: GPIB::6
+    - id: fcntr1
+      type: frequency_counter
+      connection: GPIB::7
+    - id: logic1
+      type: logic_analyzer
+      connection: GPIB::8
+    initial_conditions:
+    - instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 24.0
+        current_limit: 12.0
+    - instrument: psup1
+      command: OUTPUT_ON
+  tests:
+  - id: TEST_001
+    name: Quiescent Current — No Motor Connected
+    description: Verify the controller draws current within specification when powered
+      but with no motor load connected
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 24.0
+        current_limit: 12.0
+    - action: SET
+      instrument: siggen1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 0.0
+    - action: SET
+      instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: EN
+        state: high
+    - action: WAIT
+      duration_seconds: 15.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_CURRENT
+      parameters:
+        range: 0.1
+        resolution: 0.0001
+      save_as: quiescent_current
+    assertions:
+    - variable: quiescent_current
+      condition: between
+      min: 0.015
+      max: 0.05
+      unit: A
+      on_fail: FAIL
+  - id: TEST_002
+    name: PWM Output Frequency at 50% Speed Command
+    description: Verify that the phase output PWM switching frequency is within specification
+      at mid-speed command
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 24.0
+        current_limit: 12.0
+    - action: SET
+      instrument: siggen1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 2.5
+    - action: SET
+      instrument: siggen1
+      command: SET_DIGITAL_OUTPUT
+    - action: SET
+      instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: EN
+        state: high
+    - action: WAIT
+      duration_seconds: 15.0
+    - action: MEASURE
+      instrument: scope1
+      command: MEASURE_FREQUENCY
+      parameters:
+        range: 50000.0
+        resolution: 1.0
+      save_as: pwm_frequency
+    assertions:
+    - variable: pwm_frequency
+      condition: between
+      min: 18000.0
+      max: 22000.0
+      unit: Hz
+      on_fail: FAIL
+  - id: TEST_003
+    name: Duty Cycle vs Analog Input Linearity — Low Speed
+    description: Verify PWM duty cycle corresponds to a low analog speed command voltage
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 24.0
+        current_limit: 12.0
+    - action: SET
+      instrument: siggen1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 1.0
+    - action: SET
+      instrument: siggen1
+      command: SET_DIGITAL_OUTPUT
+    - action: SET
+      instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: EN
+        state: high
+    - action: WAIT
+      duration_seconds: 15.0
+    - action: MEASURE
+      instrument: scope1
+      command: MEASURE_DUTY_CYCLE
+      parameters:
+        range: 100.0
+        resolution: 0.1
+      save_as: pwm_duty_cycle_low
+    assertions:
+    - variable: pwm_duty_cycle_low
+      condition: between
+      min: 15.0
+      max: 25.0
+      unit: '%'
+      on_fail: FAIL
+  - id: TEST_004
+    name: Duty Cycle vs Analog Input Linearity — High Speed
+    description: Verify PWM duty cycle corresponds to a high analog speed command
+      voltage
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 24.0
+        current_limit: 12.0
+    - action: SET
+      instrument: siggen1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 4.0
+    - action: SET
+      instrument: siggen1
+      command: SET_DIGITAL_OUTPUT
+    - action: SET
+      instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: EN
+        state: high
+    - action: WAIT
+      duration_seconds: 15.0
+    - action: MEASURE
+      instrument: scope1
+      command: MEASURE_DUTY_CYCLE
+      parameters:
+        range: 100.0
+        resolution: 0.1
+      save_as: pwm_duty_cycle_high
+    assertions:
+    - variable: pwm_duty_cycle_high
+      condition: between
+      min: 75.0
+      max: 85.0
+      unit: '%'
+      on_fail: FAIL
+  - id: TEST_005
+    name: Overcurrent Protection Trip Point
+    description: Verify that overcurrent protection engages when phase current exceeds
+      the threshold
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 24.0
+        current_limit: 12.0
+    - action: SET
+      instrument: siggen1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 2.5
+    - action: SET
+      instrument: siggen1
+      command: SET_DIGITAL_OUTPUT
+    - action: SET
+      instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: EN
+        state: high
+    - action: SET
+      instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 11.0
+        mode: CC
+    - action: WAIT
+      duration_seconds: 3.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 5.0
+        resolution: 0.001
+      save_as: fault_pin_voltage
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_CURRENT
+      parameters:
+        range: 15.0
+        resolution: 0.01
+      save_as: overcurrent_phase_current
+    assertions:
+    - variable: fault_pin_voltage
+      condition: less_than
+      max: 0.8
+      unit: V
+      on_fail: FAIL
+  - id: TEST_006
+    name: Undervoltage Lockout Threshold
+    description: Verify that the controller disables outputs when supply voltage drops
+      below the UVLO threshold
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 24.0
+        current_limit: 12.0
+    - action: SET
+      instrument: siggen1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 2.5
+    - action: SET
+      instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: EN
+        state: high
+    - action: WAIT
+      duration_seconds: 15.0
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 10.0
+        current_limit: 12.0
+    - action: WAIT
+      duration_seconds: 2.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 5.0
+        resolution: 0.001
+      save_as: fault_pin_voltage_uvlo
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 12.5
+        current_limit: 12.0
+    - action: WAIT
+      duration_seconds: 2.0
+    - action: MEASURE
+      instrument: dmm1
+      command: MEASURE_DC_VOLTAGE
+      parameters:
+        range: 5.0
+        resolution: 0.001
+      save_as: fault_pin_voltage_uvlo_recovery
+    assertions:
+    - variable: fault_pin_voltage_uvlo
+      condition: less_than
+      max: 0.8
+      unit: V
+      on_fail: FAIL
+  - id: TEST_007
+    name: Tachometer Output Verification
+    description: Verify that the tachometer output produces a frequency proportional
+      to the simulated motor speed
+    steps:
+    - action: SET
+      instrument: psup1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 24.0
+        current_limit: 12.0
+    - action: SET
+      instrument: siggen1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 2.5
+    - action: SET
+      instrument: siggen1
+      command: SET_DIGITAL_OUTPUT
+    - action: SET
+      instrument: logic1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: EN
+        state: high
+    - action: WAIT
+      duration_seconds: 15.0
+    - action: MEASURE
+      instrument: fcntr1
+      command: MEASURE_FREQUENCY
+      parameters:
+        range: 1000.0
+        resolution: 1.0
+      save_as: tacho_frequency
+    assertions:
+    - variable: tacho_frequency
+      condition: between
+      min: 90.0
+      max: 110.0
+      unit: Hz
+      on_fail: FAIL
+  teardown:
+  - instrument: psup1
+    command: SET_VOLTAGE
+    parameters:
+      voltage: 0.0
+      current_limit: 0.1
+  - instrument: psup1
+    command: OUTPUT_OFF
+  - instrument: eload1
+    command: SET_CURRENT
+    parameters:
+      current: 0.0
+      mode: CC
+  - instrument: eload1
+    command: OUTPUT_OFF
+  - instrument: siggen1
+    command: SET_VOLTAGE
+    parameters:
+      voltage: 0.0
+  - instrument: siggen1
+    command: OUTPUT_OFF
+  - instrument: logic1
+    command: SET_DIGITAL_OUTPUT
+    parameters:
+      pin: EN
+      state: low

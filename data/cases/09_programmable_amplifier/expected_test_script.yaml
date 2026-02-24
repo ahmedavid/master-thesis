@@ -1,0 +1,309 @@
+test_script:
+  name: "PGA-8X End-of-Line Test"
+  version: "1.0"
+  device_under_test:
+    name: "PGA-8X"
+    category: "Programmable Gain Amplifier"
+
+  setup:
+    instruments:
+      - id: dmm1
+        type: digital_multimeter
+        connection: GPIB::1
+      - id: psup1
+        type: power_supply
+        connection: GPIB::2
+      - id: smu1
+        type: source_measure_unit
+        connection: GPIB::3
+      - id: siggen1
+        type: signal_generator
+        connection: GPIB::4
+
+    initial_conditions:
+      - instrument: psup1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 5.0
+          current_limit: 0.1
+      - instrument: psup1
+        command: OUTPUT_ON
+      - instrument: siggen1
+        command: SET_DIGITAL_OUTPUT
+        parameters:
+          pin: SHDN
+          state: high
+      - instrument: siggen1
+        command: SET_DIGITAL_OUTPUT
+        parameters:
+          pin: G0
+          state: low
+      - instrument: siggen1
+        command: SET_DIGITAL_OUTPUT
+        parameters:
+          pin: G1
+          state: low
+      - instrument: smu1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 0.0
+          current_limit: 0.01
+
+    warmup:
+      duration_seconds: 10
+
+  tests:
+    - id: TEST_001
+      name: "Supply Current — Quiescent"
+      description: "Verify quiescent supply current with no input signal, gain x1"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 0.0
+            current_limit: 0.01
+        - action: SET
+          instrument: smu1
+          command: OUTPUT_ON
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 0.05
+            resolution: 0.0001
+          save_as: supply_current
+      assertions:
+        - variable: supply_current
+          condition: between
+          min: 0.003
+          max: 0.008
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_002
+      name: "Gain Accuracy — x1"
+      description: "Verify output voltage at gain x1 with +1.000V DC input"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: G0
+            state: low
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: G1
+            state: low
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 1.000
+            current_limit: 0.01
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.0001
+          save_as: vout_gain_x1
+      assertions:
+        - variable: vout_gain_x1
+          condition: between
+          min: 0.990
+          max: 1.010
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_003
+      name: "Gain Accuracy — x2"
+      description: "Verify output voltage at gain x2 with +1.000V DC input"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: G0
+            state: high
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: G1
+            state: low
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 1.000
+            current_limit: 0.01
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.0001
+          save_as: vout_gain_x2
+      assertions:
+        - variable: vout_gain_x2
+          condition: between
+          min: 1.980
+          max: 2.020
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_004
+      name: "Gain Accuracy — x4"
+      description: "Verify output voltage at gain x4 with +0.500V DC input"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: G0
+            state: low
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: G1
+            state: high
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 0.500
+            current_limit: 0.01
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.0001
+          save_as: vout_gain_x4
+      assertions:
+        - variable: vout_gain_x4
+          condition: between
+          min: 1.980
+          max: 2.020
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_005
+      name: "Gain Accuracy — x8"
+      description: "Verify output voltage at gain x8 with +0.250V DC input"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: G0
+            state: high
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: G1
+            state: high
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 0.250
+            current_limit: 0.01
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 10.0
+            resolution: 0.0001
+          save_as: vout_gain_x8
+      assertions:
+        - variable: vout_gain_x8
+          condition: between
+          min: 1.980
+          max: 2.020
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_006
+      name: "Output Offset Voltage"
+      description: "Verify output DC offset with input grounded at maximum gain (x8)"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 0.0
+            current_limit: 0.01
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 0.1
+            resolution: 0.00001
+          save_as: output_offset
+      assertions:
+        - variable: output_offset
+          condition: between
+          min: -0.010
+          max: 0.010
+          unit: V
+          on_fail: WARN
+
+    - id: TEST_007
+      name: "Shutdown Current"
+      description: "Verify supply current drops to microamp level in shutdown mode"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DIGITAL_OUTPUT
+          parameters:
+            pin: SHDN
+            state: low
+        - action: WAIT
+          duration_seconds: 1
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 0.001
+            resolution: 0.0000001
+          save_as: shutdown_current
+      assertions:
+        - variable: shutdown_current
+          condition: less_than
+          max: 0.000010
+          unit: A
+          on_fail: FAIL
+
+  teardown:
+    - instrument: siggen1
+      command: SET_DIGITAL_OUTPUT
+      parameters:
+        pin: SHDN
+        state: high
+    - instrument: smu1
+      command: SET_VOLTAGE
+      parameters:
+        voltage: 0.0
+        current_limit: 0.0
+    - instrument: smu1
+      command: OUTPUT_OFF
+    - instrument: psup1
+      command: OUTPUT_OFF

@@ -1,0 +1,340 @@
+test_script:
+  name: "LED-DRV350 End-of-Line Test"
+  version: "1.0"
+  device_under_test:
+    name: "LED-DRV350"
+    category: "LED Driver"
+
+  setup:
+    instruments:
+      - id: dmm1
+        type: digital_multimeter
+        connection: GPIB::1
+      - id: psup1
+        type: power_supply
+        connection: GPIB::2
+      - id: eload1
+        type: electronic_load
+        connection: GPIB::3
+      - id: scope1
+        type: oscilloscope
+        connection: GPIB::4
+      - id: siggen1
+        type: signal_generator
+        connection: GPIB::5
+      - id: smu1
+        type: source_measure_unit
+        connection: GPIB::6
+
+    initial_conditions:
+      - instrument: psup1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 24.0
+          current_limit: 1.0
+      - instrument: eload1
+        command: SET_MODE
+        parameters:
+          mode: CV
+      - instrument: eload1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 12.0
+      - instrument: smu1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 2.5
+          current_limit: 0.01
+      - instrument: smu1
+        command: OUTPUT_ON
+      - instrument: siggen1
+        command: SET_VOLTAGE
+        parameters:
+          voltage: 3.3
+      - instrument: siggen1
+        command: SET_DUTY_CYCLE
+        parameters:
+          duty_cycle: 100.0
+      - instrument: siggen1
+        command: SET_FREQUENCY
+        parameters:
+          frequency: 1000
+      - instrument: siggen1
+        command: OUTPUT_ON
+      - instrument: psup1
+        command: OUTPUT_ON
+      - instrument: eload1
+        command: OUTPUT_ON
+
+    warmup:
+      duration_seconds: 15
+
+  tests:
+    - id: TEST_001
+      name: "Output Current — Full Brightness"
+      description: "Verify output current accuracy at full brightness with no dimming applied"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 2.5
+            current_limit: 0.01
+        - action: SET
+          instrument: siggen1
+          command: SET_DUTY_CYCLE
+          parameters:
+            duty_cycle: 100.0
+        - action: WAIT
+          duration_seconds: 3
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 1.0
+            resolution: 0.0001
+          save_as: iout_full_brightness
+      assertions:
+        - variable: iout_full_brightness
+          condition: between
+          min: 0.3395
+          max: 0.3605
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_002
+      name: "Output Current — 50% PWM Dimming"
+      description: "Verify average output current at 50% PWM dimming duty cycle"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 2.5
+            current_limit: 0.01
+        - action: SET
+          instrument: siggen1
+          command: SET_WAVEFORM
+          parameters:
+            waveform: square
+        - action: SET
+          instrument: siggen1
+          command: SET_FREQUENCY
+          parameters:
+            frequency: 1000
+        - action: SET
+          instrument: siggen1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 3.3
+        - action: SET
+          instrument: siggen1
+          command: SET_DUTY_CYCLE
+          parameters:
+            duty_cycle: 50.0
+        - action: WAIT
+          duration_seconds: 3
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 1.0
+            resolution: 0.0001
+          save_as: iout_pwm_50
+      assertions:
+        - variable: iout_pwm_50
+          condition: between
+          min: 0.1575
+          max: 0.1925
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_003
+      name: "Output Current — 50% Analog Dimming"
+      description: "Verify output current at 50% analog dimming (ADIM = 1.25V)"
+      steps:
+        - action: SET
+          instrument: siggen1
+          command: SET_DUTY_CYCLE
+          parameters:
+            duty_cycle: 100.0
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 1.25
+            current_limit: 0.01
+        - action: WAIT
+          duration_seconds: 3
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 1.0
+            resolution: 0.0001
+          save_as: iout_adim_50
+      assertions:
+        - variable: iout_adim_50
+          condition: between
+          min: 0.1575
+          max: 0.1925
+          unit: A
+          on_fail: FAIL
+
+    - id: TEST_004
+      name: "LED Open-Circuit Protection"
+      description: "Verify output voltage clamps to a safe level when the LED load is open-circuited"
+      steps:
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 2.5
+            current_limit: 0.01
+        - action: SET
+          instrument: siggen1
+          command: SET_DUTY_CYCLE
+          parameters:
+            duty_cycle: 100.0
+        - action: SET
+          instrument: eload1
+          command: SET_MODE
+          parameters:
+            mode: CC
+        - action: SET
+          instrument: eload1
+          command: SET_CURRENT
+          parameters:
+            current: 0.0
+        - action: WAIT
+          duration_seconds: 3
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_VOLTAGE
+          parameters:
+            range: 50.0
+            resolution: 0.01
+          save_as: vout_open_circuit
+      assertions:
+        - variable: vout_open_circuit
+          condition: less_than
+          max: 33.0
+          unit: V
+          on_fail: FAIL
+
+    - id: TEST_005
+      name: "Input Current and Efficiency"
+      description: "Measure input current at nominal operating point to verify efficiency"
+      steps:
+        - action: SET
+          instrument: eload1
+          command: SET_MODE
+          parameters:
+            mode: CV
+        - action: SET
+          instrument: eload1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 12.0
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 2.5
+            current_limit: 0.01
+        - action: SET
+          instrument: siggen1
+          command: SET_DUTY_CYCLE
+          parameters:
+            duty_cycle: 100.0
+        - action: WAIT
+          duration_seconds: 3
+        - action: MEASURE
+          instrument: dmm1
+          command: MEASURE_DC_CURRENT
+          parameters:
+            range: 1.0
+            resolution: 0.0001
+          save_as: iin_nominal
+      assertions:
+        - variable: iin_nominal
+          condition: less_than
+          max: 0.250
+          unit: A
+          on_fail: WARN
+
+    - id: TEST_006
+      name: "PWM Dimming Frequency Passthrough"
+      description: "Verify output current modulation frequency matches the PWM dimming input frequency"
+      steps:
+        - action: SET
+          instrument: eload1
+          command: SET_MODE
+          parameters:
+            mode: CV
+        - action: SET
+          instrument: eload1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 12.0
+        - action: SET
+          instrument: smu1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 2.5
+            current_limit: 0.01
+        - action: SET
+          instrument: siggen1
+          command: SET_WAVEFORM
+          parameters:
+            waveform: square
+        - action: SET
+          instrument: siggen1
+          command: SET_FREQUENCY
+          parameters:
+            frequency: 1000
+        - action: SET
+          instrument: siggen1
+          command: SET_VOLTAGE
+          parameters:
+            voltage: 3.3
+        - action: SET
+          instrument: siggen1
+          command: SET_DUTY_CYCLE
+          parameters:
+            duty_cycle: 50.0
+        - action: WAIT
+          duration_seconds: 3
+        - action: SET
+          instrument: scope1
+          command: SET_MODE
+          parameters:
+            coupling: DC
+            bandwidth_limit_mhz: 10
+        - action: MEASURE
+          instrument: scope1
+          command: MEASURE_FREQUENCY
+          parameters:
+            channel: 1
+          save_as: freq_pwm_output
+      assertions:
+        - variable: freq_pwm_output
+          condition: between
+          min: 950
+          max: 1050
+          unit: Hz
+          on_fail: FAIL
+
+  teardown:
+    - instrument: siggen1
+      command: OUTPUT_OFF
+    - instrument: smu1
+      command: OUTPUT_OFF
+    - instrument: eload1
+      command: SET_CURRENT
+      parameters:
+        current: 0.0
+    - instrument: eload1
+      command: OUTPUT_OFF
+    - instrument: psup1
+      command: OUTPUT_OFF
